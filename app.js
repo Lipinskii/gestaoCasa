@@ -423,7 +423,6 @@ function telaAjustes() {
     <div class="card">
       <div class="sub" style="margin-bottom:10px">O acesso é protegido pela senha da casa. Este aparelho está conectado.</div>
       <div class="acoes" style="flex-wrap:wrap">
-        <button class="btn sec" data-acao="trocar-senha">Trocar senha da casa</button>
         <button class="btn perigo" data-acao="sair">Sair deste aparelho</button>
       </div>
     </div>` : ''}
@@ -1308,7 +1307,6 @@ document.addEventListener('click', e => {
       delete $('#folha').dataset.travado; fecharModal(); render(); break;
     case 'exportar-csv': exportarCSV(); break;
     case 'exportar-json': fazerBackup(); break;
-    case 'trocar-senha': abrirTrocarSenha(); break;
     case 'sair':
       if (!confirm('Sair deste aparelho? Os dados guardados nele são apagados e será preciso digitar a senha da casa de novo.')) break;
       store.sair().finally(() => location.reload());
@@ -1391,35 +1389,6 @@ function pedirSenha(entrar) {
       $('#erro').textContent = mensagemErroLogin(err);
       botao.disabled = false; botao.textContent = 'Entrar';
     }
-  });
-}
-
-function abrirTrocarSenha() {
-  abrirModal(`
-    <h3>Trocar a senha da casa</h3>
-    <div class="sub" style="margin:-8px 0 12px">Depois da troca, os outros aparelhos vão pedir a senha nova (use isso também se um celular for perdido).</div>
-    <form id="form-senha" novalidate>
-      <input type="text" name="username" autocomplete="username" value="casa" hidden>
-      <label class="campo">Senha atual<input type="password" name="atual" autocomplete="current-password" required></label>
-      <label class="campo">Nova senha (mínimo 8 caracteres)<input type="password" name="nova" autocomplete="new-password" minlength="8" required></label>
-      <label class="campo">Repita a nova senha<input type="password" name="nova2" autocomplete="new-password" required></label>
-      <div class="erro" id="erro"></div>
-      <div class="acoes">
-        <button type="button" class="btn sec" data-acao="fechar">Cancelar</button>
-        <button type="submit" class="btn cresce">Trocar senha</button>
-      </div>
-    </form>`);
-  $('#form-senha').addEventListener('submit', async e => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const erro = m => { $('#erro').textContent = m; };
-    if ((fd.get('nova') || '').length < 8) return erro('A nova senha precisa ter pelo menos 8 caracteres.');
-    if (fd.get('nova') !== fd.get('nova2')) return erro('As senhas novas não são iguais.');
-    try {
-      await store.trocarSenha(fd.get('atual'), fd.get('nova'));
-      fecharModal();
-      toast('Senha trocada. Avise os outros moradores.');
-    } catch (err) { erro(/weak-password/.test(err?.code) ? 'Senha fraca demais.' : mensagemErroLogin(err)); }
   });
 }
 

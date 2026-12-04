@@ -33,8 +33,7 @@ async function criarFirebaseStore(pedirSenha) {
   const V = '11.0.2';
   const base = `https://www.gstatic.com/firebasejs/${V}/`;
   const { initializeApp } = await import(base + 'firebase-app.js');
-  const { getAuth, signInAnonymously, signInWithEmailAndPassword, signOut, EmailAuthProvider,
-    reauthenticateWithCredential, updatePassword } = await import(base + 'firebase-auth.js');
+  const { getAuth, signInAnonymously, signInWithEmailAndPassword, signOut } = await import(base + 'firebase-auth.js');
   const fs = await import(base + 'firebase-firestore.js');
 
   const app = initializeApp(FIREBASE_CONFIG);
@@ -83,12 +82,6 @@ async function criarFirebaseStore(pedirSenha) {
     async sair() {
       await signOut(auth).catch(() => {});
       try { await fs.terminate(db); await fs.clearIndexedDbPersistence(db); } catch (e) { console.warn(e); }
-    },
-    /** Troca a senha da casa. Os outros aparelhos precisarão digitar a nova senha. */
-    async trocarSenha(atual, nova) {
-      const cred = EmailAuthProvider.credential(LOGIN_EMAIL, atual);
-      await reauthenticateWithCredential(auth.currentUser, cred);
-      await updatePassword(auth.currentUser, nova);
     },
     casaId: CASA_ID,
     subscribe(cb, cbErro) {
