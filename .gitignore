@@ -1,2 +1,3 @@
 backups/
 *.backup.json
+Claude outputs/

@@ -70,6 +70,21 @@ Na primeira vez, quem abrir o app digita os nomes dos três. Nos outros celulare
 
 ---
 
+## Segurança: senha da casa
+
+O código e o link do GitHub são públicos, mas **os dados não**: o banco só aceita a conta da casa (e-mail fixo em `config.js` + senha que só os moradores sabem). Cada celular digita a senha uma vez e fica conectado. Em *Ajustes › Segurança* dá para **trocar a senha** (os outros aparelhos passam a pedir a nova; use isso se um celular for perdido) e **sair deste aparelho** (apaga a cópia local dos dados).
+
+Para ativar, siga **nesta ordem** (assim ninguém perde o acesso no meio do caminho):
+
+1. Firebase › **Authentication › Método de login**: ative **E-mail/senha**.
+2. **Authentication › Usuários › Adicionar usuário**: e-mail `casa@gestao-de-gastos-lip.firebaseapp.com` (o mesmo de `LOGIN_EMAIL` no `config.js`) e a senha da casa (mínimo 8 caracteres; prefira algo longo).
+3. Publique o código novo (`git push`) e entre com a senha em cada celular.
+4. **Firestore Database › Regras**: cole o conteúdo de `firestore.rules` e clique em **Publicar**.
+5. **Authentication › Método de login**: desative **Anônimo**.
+6. (Opcional) **Authentication › Configurações › Ações do usuário**: desmarque a criação de contas (inscrição), se essa opção aparecer no seu projeto.
+
+O `apiKey` no `config.js` não é segredo (é normal em apps web); quem protege os dados são as regras do passo 4.
+
 ## Onde ficam os dados e as notas
 
 Tudo fica no **Firestore** do projeto Firebase (`config.js`), dentro de `casas/<CASA_ID>`:

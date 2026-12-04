@@ -1,10 +1,27 @@
 // Camada de dados: Firebase Firestore (sincronizado) ou armazenamento local.
 // Ambas expõem a mesma interface para o app.
-import { FIREBASE_CONFIG, CASA_ID } from './config.js';
+import * as config from './config.js';
+const { FIREBASE_CONFIG, CASA_ID } = config;
+// E-mail da conta da casa (a senha fica só com os moradores). Sem ele, usa o login anônimo antigo.
+const LOGIN_EMAIL = config.LOGIN_EMAIL || '';
 
-export async function criarStore() {
-  if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) return criarFirebaseStore();
+/**
+ * pedirSenha(entrar) é chamada quando o aparelho ainda não fez login:
+ * deve mostrar a tela de senha e chamar entrar(senha) (que lança erro se a senha estiver errada).
+ */
+export async function criarStore({ pedirSenha } = {}) {
+  if (FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey) return criarFirebaseStore(pedirSenha);
   return criarLocalStore();
+}
+
+export function mensagemErroLogin(e) {
+  const c = e?.code || '';
+  if (/wrong-password|invalid-credential|invalid-login|user-not-found|invalid-email/.test(c)) return 'Senha incorreta.';
+  if (/too-many-requests/.test(c)) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+  if (/network-request-failed/.test(c)) return 'Sem conexão com a internet.';
+  if (/user-disabled/.test(c)) return 'O acesso da casa está bloqueado no Firebase.';
+  if (/operation-not-allowed/.test(c)) return 'O login por e-mail e senha não está ativado no Firebase.';
+  return e?.message || String(e);
 }
 
 const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -12,11 +29,12 @@ const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(
 // ---------------------------------------------------------------------------
 // Firebase
 // ---------------------------------------------------------------------------
-async function criarFirebaseStore() {
+async function criarFirebaseStore(pedirSenha) {
   const V = '11.0.2';
   const base = `https://www.gstatic.com/firebasejs/${V}/`;
   const { initializeApp } = await import(base + 'firebase-app.js');
-  const { getAuth, signInAnonymously } = await import(base + 'firebase-auth.js');
+  const { getAuth, signInAnonymously, signInWithEmailAndPassword, signOut, EmailAuthProvider,
+    reauthenticateWithCredential, updatePassword } = await import(base + 'firebase-auth.js');
   const fs = await import(base + 'firebase-firestore.js');
 
   const app = initializeApp(FIREBASE_CONFIG);
@@ -29,10 +47,22 @@ async function criarFirebaseStore() {
   } catch {
     db = fs.getFirestore(app);
   }
-  // Reaproveita o login salvo (permite abrir offline); só faz login novo na 1ª vez
+  // Reaproveita o login salvo (permite abrir offline); só pede a senha na 1ª vez em cada aparelho
   const auth = getAuth(app);
   await auth.authStateReady();
-  if (!auth.currentUser) await signInAnonymously(auth);
+  const logadoNaCasa = () => !!auth.currentUser && !auth.currentUser.isAnonymous
+    && (auth.currentUser.email || '').toLowerCase() === LOGIN_EMAIL.toLowerCase();
+  if (LOGIN_EMAIL) {
+    if (!logadoNaCasa()) {
+      if (auth.currentUser) await signOut(auth).catch(() => {}); // sai do login anônimo antigo
+      await new Promise(ok => pedirSenha(async senha => {
+        await signInWithEmailAndPassword(auth, LOGIN_EMAIL, senha);
+        ok();
+      }));
+    }
+  } else if (!auth.currentUser) {
+    await signInAnonymously(auth);
+  }
 
   const casaRef = fs.doc(db, 'casas', CASA_ID);
   const itensCol = fs.collection(casaRef, 'itens');
@@ -48,6 +78,18 @@ async function criarFirebaseStore() {
 
   return {
     tipo: 'firebase',
+    protegido: !!LOGIN_EMAIL,
+    /** Sai da conta e apaga a cópia local dos dados deste aparelho. */
+    async sair() {
+      await signOut(auth).catch(() => {});
+      try { await fs.terminate(db); await fs.clearIndexedDbPersistence(db); } catch (e) { console.warn(e); }
+    },
+    /** Troca a senha da casa. Os outros aparelhos precisarão digitar a nova senha. */
+    async trocarSenha(atual, nova) {
+      const cred = EmailAuthProvider.credential(LOGIN_EMAIL, atual);
+      await reauthenticateWithCredential(auth.currentUser, cred);
+      await updatePassword(auth.currentUser, nova);
+    },
     casaId: CASA_ID,
     subscribe(cb, cbErro) {
       const estado = { pessoas: null, itens: [], pagamentos: [], contas: [], lista: [], pendente: false, offline: false };

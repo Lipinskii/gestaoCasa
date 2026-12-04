@@ -12,3 +12,8 @@ export const FIREBASE_CONFIG = {
 //    (ex.: "casa-rua-xv-8f3k2"). Todos usam o mesmo arquivo, então
 //    todos caem na mesma casa automaticamente.
 export const CASA_ID = "casa_lipinski_mau_edu_6767";
+
+// 3) Conta da casa (login com senha). Crie no Firebase em
+//    Authentication > Usuários > Adicionar usuário, com ESTE e-mail e a senha da casa.
+//    A senha NÃO fica no código: cada morador digita uma vez no celular.
+export const LOGIN_EMAIL = "casa@gestao-de-gastos-lip.firebaseapp.com";

@@ -1,4 +1,4 @@
-import { criarStore } from './store.js';
+import { criarStore, mensagemErroLogin } from './store.js';
 import { calcular, dividir, ordenarParticipantes, ordemDivisao, partesDoItem, valorDoItem, formatarBRL as brl, parseValor } from './calculo.js';
 import { lerNota, nomeLoja, lerChave } from './nfce.js';
 import { mesAtual, somarMes, contasDoMes, contasAtrasadas, contarAlertas, nomeMes, mesCurto, vencimentoNoMes } from './mensal.js';
@@ -417,6 +417,16 @@ function telaAjustes() {
       ${dados.pessoas.map((p, i) => `<label class="campo">Morador ${i + 1}<input name="${p.id}" value="${esc(p.nome)}" required maxlength="30"></label>`).join('')}
       <button class="btn" type="submit">Salvar nomes</button>
     </form>
+
+    ${store.protegido ? `
+    <h2>Segurança</h2>
+    <div class="card">
+      <div class="sub" style="margin-bottom:10px">O acesso é protegido pela senha da casa. Este aparelho está conectado.</div>
+      <div class="acoes" style="flex-wrap:wrap">
+        <button class="btn sec" data-acao="trocar-senha">Trocar senha da casa</button>
+        <button class="btn perigo" data-acao="sair">Sair deste aparelho</button>
+      </div>
+    </div>` : ''}
 
     <h2>Dados</h2>
     <div class="card">
@@ -1298,6 +1308,11 @@ document.addEventListener('click', e => {
       delete $('#folha').dataset.travado; fecharModal(); render(); break;
     case 'exportar-csv': exportarCSV(); break;
     case 'exportar-json': fazerBackup(); break;
+    case 'trocar-senha': abrirTrocarSenha(); break;
+    case 'sair':
+      if (!confirm('Sair deste aparelho? Os dados guardados nele são apagados e será preciso digitar a senha da casa de novo.')) break;
+      store.sair().finally(() => location.reload());
+      break;
     case 'importar-json': $('#arquivo-json').click(); break;
   }
 });
@@ -1341,14 +1356,81 @@ function atualizarSync(estado) {
 // ---------------------------------------------------------------------------
 // Início
 // ---------------------------------------------------------------------------
+// Tela de senha (aparece só na primeira vez em cada aparelho)
+function pedirSenha(entrar) {
+  $('#tela').innerHTML = '';
+  $('#abas').hidden = true;
+  $('#fab').hidden = true;
+  abrirModal(`
+    <div class="login">
+      <img src="icons/icon-192.png" alt="" width="64" height="64">
+      <h3>Gastos da Casa</h3>
+      <div class="sub">Digite a senha da casa para acessar. Este aparelho continua conectado depois.</div>
+      <form id="form-login" autocomplete="on">
+        <input type="text" name="username" autocomplete="username" value="casa" hidden>
+        <label class="campo">Senha<input type="password" name="senha" autocomplete="current-password" required autofocus></label>
+        <div class="erro" id="erro"></div>
+        <button class="btn" style="width:100%" type="submit">Entrar</button>
+      </form>
+    </div>`, f => { f.dataset.travado = '1'; });
+  $('#form-login').addEventListener('submit', async e => {
+    e.preventDefault();
+    const botao = e.target.querySelector('button');
+    const senha = new FormData(e.target).get('senha');
+    if (!senha) return;
+    botao.disabled = true; botao.textContent = 'Entrando…';
+    $('#erro').textContent = '';
+    try {
+      await entrar(senha);
+      delete $('#folha').dataset.travado;
+      fecharModal();
+      $('#abas').hidden = false;
+      $('#tela').innerHTML = '<div class="vazio">Carregando…</div>';
+    } catch (err) {
+      console.error(err);
+      $('#erro').textContent = mensagemErroLogin(err);
+      botao.disabled = false; botao.textContent = 'Entrar';
+    }
+  });
+}
+
+function abrirTrocarSenha() {
+  abrirModal(`
+    <h3>Trocar a senha da casa</h3>
+    <div class="sub" style="margin:-8px 0 12px">Depois da troca, os outros aparelhos vão pedir a senha nova (use isso também se um celular for perdido).</div>
+    <form id="form-senha" novalidate>
+      <input type="text" name="username" autocomplete="username" value="casa" hidden>
+      <label class="campo">Senha atual<input type="password" name="atual" autocomplete="current-password" required></label>
+      <label class="campo">Nova senha (mínimo 8 caracteres)<input type="password" name="nova" autocomplete="new-password" minlength="8" required></label>
+      <label class="campo">Repita a nova senha<input type="password" name="nova2" autocomplete="new-password" required></label>
+      <div class="erro" id="erro"></div>
+      <div class="acoes">
+        <button type="button" class="btn sec" data-acao="fechar">Cancelar</button>
+        <button type="submit" class="btn cresce">Trocar senha</button>
+      </div>
+    </form>`);
+  $('#form-senha').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const erro = m => { $('#erro').textContent = m; };
+    if ((fd.get('nova') || '').length < 8) return erro('A nova senha precisa ter pelo menos 8 caracteres.');
+    if (fd.get('nova') !== fd.get('nova2')) return erro('As senhas novas não são iguais.');
+    try {
+      await store.trocarSenha(fd.get('atual'), fd.get('nova'));
+      fecharModal();
+      toast('Senha trocada. Avise os outros moradores.');
+    } catch (err) { erro(/weak-password/.test(err?.code) ? 'Senha fraca demais.' : mensagemErroLogin(err)); }
+  });
+}
+
 (async () => {
   try {
-    store = await criarStore();
+    store = await criarStore({ pedirSenha });
   } catch (err) {
     console.error(err);
     $('#tela').innerHTML = `<div class="card"><b>Não foi possível conectar ao Firebase.</b>
       <div class="sub" style="margin-top:6px">${esc(err.message || err)}</div>
-      <div class="sub" style="margin-top:6px">Confira o <code>config.js</code>, se o login anônimo está ativado e sua conexão com a internet.</div></div>`;
+      <div class="sub" style="margin-top:6px">Confira o <code>config.js</code> e sua conexão com a internet.</div></div>`;
     return;
   }
   store.subscribe(estado => {
