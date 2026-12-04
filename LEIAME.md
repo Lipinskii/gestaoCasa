@@ -12,7 +12,8 @@ App para celular que controla as compras da casa e calcula quanto cada morador d
   - **PDF da SEFAZ (recomendado, leitura exata)**: aponte a câmera do celular para o QR code do cupom, abra a página da SEFAZ, toque em *Imprimir* › *Salvar como PDF* e escolha o arquivo no app.
   - **Foto do cupom**: o app lê o texto da foto no próprio celular (OCR). Os valores são conferidos com o total da nota; os nomes podem vir com erros, então revise antes de salvar.
   - O app monta uma compra com todos os itens; quem inseriu só marca quem divide cada um. O PDF/foto fica anexado à compra e o app avisa se a mesma nota for lançada duas vezes.
-  - Em qualquer item ou compra digitada à mão (e no pagamento de contas mensais) também dá para **anexar a nota ou o comprovante** (PDF ou foto), e depois ver, trocar ou remover.
+  - Qualquer item ou compra digitada à mão aceita **vários anexos** (PDF ou foto), cada um com um rótulo: *Nota fiscal*, *Comprovante* ou *Outro*.
+- **Contas mensais**: o ícone de clipe no cartão da conta guarda o **boleto** antes do pagamento. Ao marcar como paga, os anexos do mês passam para o pagamento, onde dá para juntar o **comprovante**. Se o pagamento for desfeito, os anexos voltam para a conta.
   - Na primeira leitura o celular baixa as bibliotecas de leitura (PDF ~1 MB; foto ~5 MB). Depois ficam guardadas.
 - Na aba **Mensal** ficam as contas que se repetem todo mês (aluguel, luz, internet…), com dia de vencimento. Cada mês mostra o que está pago, o que vence em breve e o que está atrasado, inclusive de meses anteriores. Ao marcar uma conta como paga, o valor entra na divisão como um item comum.
 - Em Ajustes dá para exportar uma planilha (CSV) e fazer backup ou restauração (JSON).

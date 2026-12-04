@@ -146,7 +146,7 @@ function telaItens() {
   html += `<div class="card">` + itens.map(i => `
     <div class="item-li" data-acao="editar-item" data-id="${i.id}">
       <div class="cresce">
-        <div class="tit">${esc(i.nome)}${i.categoria ? `<span class="tag">${esc(i.categoria)}</span>` : ''}${i.contaId ? `<span class="tag">Mensal</span>` : ''}${i.subitens?.length ? `<span class="tag">${i.subitens.length} ${i.subitens.length === 1 ? 'item' : 'itens'}</span>` : ''}${i.anexoId || i.nfceChave ? `<span class="tag">NF</span>` : ''}</div>
+        <div class="tit">${esc(i.nome)}${i.categoria ? `<span class="tag">${esc(i.categoria)}</span>` : ''}${i.contaId ? `<span class="tag">Mensal</span>` : ''}${i.subitens?.length ? `<span class="tag">${i.subitens.length} ${i.subitens.length === 1 ? 'item' : 'itens'}</span>` : ''}${i.nfceChave ? `<span class="tag">NF</span>` : ''}${anexosDe(i).length ? `<span class="tag">${textoAnexos(anexosDe(i).length)}</span>` : ''}</div>
         <div class="sub">${dataBR(i.data)} · pago por ${esc(nome(i.pagador))}</div>
         <div class="sub">${descricaoDivisao(i)}</div>
       </div>
@@ -180,6 +180,13 @@ function cartaoConta(s, mostrarMes = false) {
           ? `<span class="ok">✓</span>`
           : `<button class="btn peq" data-acao="pagar-conta" data-id="${s.conta.id}" data-mes="${s.mes}">Pagar</button>`}
       </div>
+      ${(() => {
+        const n = s.pagamento ? anexosDe(s.pagamento).length : (s.conta.anexosMes?.[s.mes] || []).length;
+        return `<button class="lapis clipe ${n ? 'tem' : ''}" aria-label="Anexos (boleto, comprovante)"
+          data-acao="${s.pagamento ? 'editar-item' : 'anexos-conta'}" data-id="${s.pagamento ? s.pagamento.id : s.conta.id}" data-mes="${s.mes}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+          ${n ? `<span class="n">${n}</span>` : ''}</button>`;
+      })()}
       <button class="lapis" aria-label="Editar conta" data-acao="editar-conta" data-id="${s.conta.id}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
       </button>
@@ -346,72 +353,85 @@ const tamanhoTxt = dadosURL => {
   return kb >= 1024 ? (kb / 1024).toFixed(1).replace('.', ',') + ' MB' : kb + ' KB';
 };
 
+const ROTULOS_ANEXO = { item: ['Nota fiscal', 'Comprovante', 'Outro'], conta: ['Boleto', 'Comprovante', 'Outro'] };
+
+/** Anexos de um item/conta. Itens antigos tinham só "anexoId" (uma nota). */
+const anexosDe = obj => obj?.anexos?.length
+  ? obj.anexos.map(x => ({ ...x }))
+  : (obj?.anexoId ? [{ id: obj.anexoId, rotulo: 'Nota fiscal', nome: '', tipo: '' }] : []);
+const textoAnexos = n => n === 1 ? '1 anexo' : `${n} anexos`;
+
 /**
- * Campo para anexar/ver/trocar/remover a nota de um item.
- * Retorna { estado() } com a ação a aplicar ao salvar: manter, novo ou remover.
+ * Lista de anexos de um formulário: adicionar (com rótulo), ver e remover.
+ * lista: anexos já salvos ({id,...}) e novos ({novo: true, dados, ...}).
+ * Retorna { estado() } = { lista, removidos } para aplicar ao salvar.
  */
-function campoAnexo(caixa, anexoIdAtual, pendente = null, rotulo = 'nota fiscal ou comprovante') {
-  let acao = pendente ? 'novo' : 'manter';
-  let novo = pendente;
+function campoAnexos(caixa, lista, tipo = 'item', removidos = []) {
+  lista = lista.map(x => ({ ...x }));
+  removidos = [...removidos];
+  let rotuloNovo = null;
   const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf,image/*', hidden: true });
   caixa.after(input);
-  const desenhar = () => {
-    let html;
-    if (acao === 'novo' && novo) {
-      html = `<div class="anexo-info"><b>${novo.tipo === 'pdf' ? 'PDF' : 'Foto'} anexado</b>
-        <span class="sub">${esc(novo.nome || '')} · ${tamanhoTxt(novo.dados)} · será salvo junto</span></div>
-        <div class="anexo-botoes"><button type="button" class="link" data-anx="trocar">Trocar</button>
-        <button type="button" class="link perigo-link" data-anx="remover">Remover</button></div>`;
-    } else if (acao === 'manter' && anexoIdAtual) {
-      html = `<div class="anexo-info"><b>Nota anexada</b><span class="sub">guardada no app</span></div>
-        <div class="anexo-botoes"><button type="button" class="link" data-anx="ver">Ver</button>
-        <button type="button" class="link" data-anx="trocar">Trocar</button>
-        <button type="button" class="link perigo-link" data-anx="remover">Remover</button></div>`;
-    } else {
-      html = `<button type="button" class="btn sec" style="width:100%" data-anx="trocar">Anexar ${rotulo} (PDF ou foto)</button>
-        ${acao === 'remover' ? '<div class="sub" style="margin-top:4px">O anexo será removido ao salvar.</div>' : ''}`;
-    }
-    caixa.innerHTML = html;
+  const desenhar = (aviso = '') => {
+    caixa.innerHTML = `
+      ${lista.map((x, i) => `
+        <div class="anx-li">
+          <div class="anexo-info"><b>${esc(x.rotulo || 'Anexo')}</b>
+            <span class="sub">${esc(x.nome || (x.tipo === 'imagem' ? 'foto' : x.tipo === 'pdf' ? 'PDF' : 'guardado no app'))}${x.novo ? ` · ${tamanhoTxt(x.dados)} · será salvo junto` : ''}</span></div>
+          <div class="anexo-botoes">
+            ${x.novo ? '' : `<button type="button" class="link" data-anx="ver" data-i="${i}">Ver</button>`}
+            <button type="button" class="link perigo-link" data-anx="remover" data-i="${i}">Remover</button>
+          </div>
+        </div>`).join('')}
+      <div class="anx-add"><span class="sub">${lista.length ? 'Anexar mais:' : 'Anexar (PDF ou foto):'}</span>
+        ${ROTULOS_ANEXO[tipo].map(rt => `<button type="button" class="btn sec peq" data-anx="add" data-rotulo="${rt}">+ ${rt}</button>`).join('')}</div>
+      ${aviso}
+      ${removidos.length ? `<div class="sub">${textoAnexos(removidos.length)} será${removidos.length > 1 ? 'ão' : ''} removido${removidos.length > 1 ? 's' : ''} ao salvar.</div>` : ''}`;
   };
   caixa.addEventListener('click', e => {
     const b = e.target.closest('[data-anx]'); if (!b) return;
-    if (b.dataset.anx === 'ver') verAnexo(anexoIdAtual);
-    else if (b.dataset.anx === 'trocar') input.click();
-    else if (b.dataset.anx === 'remover') { acao = anexoIdAtual ? 'remover' : 'manter'; novo = null; desenhar(); }
+    const i = Number(b.dataset.i);
+    if (b.dataset.anx === 'ver') verAnexo(lista[i].id);
+    else if (b.dataset.anx === 'remover') {
+      const [x] = lista.splice(i, 1);
+      if (x && !x.novo && x.id) removidos.push(x.id);
+      desenhar();
+    } else if (b.dataset.anx === 'add') { rotuloNovo = b.dataset.rotulo; input.click(); }
   });
   input.addEventListener('change', async () => {
     const arq = input.files[0]; input.value = '';
     if (!arq) return;
-    caixa.innerHTML = '<div class="sub">Preparando o anexo…</div>';
+    desenhar('<div class="sub">Preparando o anexo…</div>');
     try {
-      const a = await prepararAnexo(arq);
-      if (!a) throw new Error('o arquivo é grande demais (máx. ~650 KB para PDF)');
-      novo = a; acao = 'novo';
+      const x = await prepararAnexo(arq);
+      if (!x) throw new Error('o arquivo é grande demais (máx. ~650 KB para PDF)');
+      lista.push({ ...x, rotulo: rotuloNovo || 'Anexo', novo: true });
     } catch (err) { toast('Não foi possível anexar: ' + (err?.message || err)); }
     desenhar();
   });
   desenhar();
-  return { estado: () => ({ acao, novo }) };
+  return { estado: () => ({ lista: lista.map(x => ({ ...x })), removidos: [...removidos] }) };
 }
 
-/** Aplica a escolha do campo de anexo ao item que vai ser salvo. */
-function aplicarAnexo(salvar, anexoIdAtual, ctrl) {
-  const { acao, novo } = ctrl.estado();
-  if (acao === 'novo' && novo) {
-    salvar.anexoId = novoIdAnexo();
-    store.salvarAnexo({ ...novo, id: salvar.anexoId, criadoEm: new Date().toISOString() })
-      .catch(e => { console.error(e); toast('O item foi salvo, mas o anexo não: ' + (e?.message || e)); });
-  } else if (acao === 'manter' && anexoIdAtual) {
-    salvar.anexoId = anexoIdAtual;
-  } else {
-    delete salvar.anexoId;
-  }
-  // o anexo antigo só é apagado depois que o item novo for gravado
-  const apagarAntigo = anexoIdAtual && salvar.anexoId !== anexoIdAtual;
-  return () => { if (apagarAntigo) store.excluirAnexo(anexoIdAtual).catch(() => {}); };
+/**
+ * Grava os anexos novos e coloca a lista (só metadados) no objeto que vai ser salvo.
+ * Devolve uma função que apaga os removidos; chame-a depois que o objeto for gravado.
+ */
+function aplicarAnexos(destino, ctrl) {
+  const { lista, removidos } = ctrl.estado();
+  const meta = lista.map(x => {
+    if (!x.novo) return { id: x.id, rotulo: x.rotulo || 'Anexo', nome: x.nome || '', tipo: x.tipo || '' };
+    const id = novoIdAnexo();
+    store.salvarAnexo({ id, tipo: x.tipo, nome: x.nome || '', rotulo: x.rotulo || 'Anexo', dados: x.dados, criadoEm: new Date().toISOString() })
+      .catch(e => { console.error(e); toast('Os dados foram salvos, mas um anexo não: ' + (e?.message || e)); });
+    return { id, rotulo: x.rotulo || 'Anexo', nome: x.nome || '', tipo: x.tipo || '' };
+  });
+  if (meta.length) { destino.anexos = meta; destino.anexoId = meta[0].id; }
+  else { delete destino.anexos; delete destino.anexoId; }
+  return () => removidos.forEach(id => store.excluirAnexo(id).catch(() => {}));
 }
 
-function abrirItem(item, titulo, aviso = '', anexoPendente = null) {
+function abrirItem(item, titulo, aviso = '') {
   const editando = !!item?.id;
   item = item || { nome: '', valor: null, data: hoje(), categoria: '', pagador: eu || 'p1',
     participantes: dados.pessoas.map(p => p.id), obs: '' };
@@ -478,16 +498,15 @@ function abrirItem(item, titulo, aviso = '', anexoPendente = null) {
   form.addEventListener('input', atualizarPrevia);
   form.addEventListener('change', atualizarPrevia);
   atualizarPrevia();
-  const anexo = campoAnexo($('#anexo-item'), item.anexoId, anexoPendente, daConta ? 'comprovante ou boleto' : 'nota fiscal ou comprovante');
+  const anexos = campoAnexos($('#anexo-item'), anexosDe(item), daConta ? 'conta' : 'item');
 
   $('#folha').querySelector('[data-acao="virar-compra"]')?.addEventListener('click', () => {
     const v = ler();
     const base = { ...item, ...v, nome: v.nome, categoria: v.categoria || 'Mercado',
       participantes: v.participantes.length ? v.participantes : dados.pessoas.map(p => p.id),
       subitens: v.valor > 0 ? [{ nome: v.nome || '', valor: v.valor, participantes: v.participantes }] : [] };
-    const st = anexo.estado();
-    if (st.acao === 'remover') delete base.anexoId;
-    abrirCompra(base, { anexo: st.acao === 'novo' ? st.novo : null, anexoIdOriginal: item.anexoId });
+    delete base.anexos; delete base.anexoId;
+    abrirCompra(base, { anexosEstado: anexos.estado() });
   });
 
   form.addEventListener('submit', e => {
@@ -504,9 +523,18 @@ function abrirItem(item, titulo, aviso = '', anexoPendente = null) {
     if (daConta) { salvar.contaId = item.contaId; salvar.competencia = item.competencia; }
     for (const k of ['nfceChave', 'nfceLoja', 'nfceNumero']) if (item[k]) salvar[k] = item[k];
     salvar.atualizadoEm = new Date().toISOString();
-    const depois = aplicarAnexo(salvar, item.anexoId, anexo);
+    const depois = aplicarAnexos(salvar, anexos);
     fecharModal();
     store.salvarItem(salvar).then(depois).catch(falhou);
+    // ao pagar uma conta, os anexos guardados no mês (ex.: boleto) passam para o pagamento
+    if (daConta && !editando) {
+      const conta = dados.contas.find(c => c.id === item.contaId);
+      if (conta?.anexosMes?.[item.competencia]) {
+        const resto = { ...conta.anexosMes };
+        delete resto[item.competencia];
+        store.salvarConta({ ...conta, anexosMes: resto }).catch(falhou);
+      }
+    }
     toast(daConta && !editando ? 'Conta marcada como paga' : editando ? 'Item atualizado' : 'Item adicionado');
   });
 
@@ -514,7 +542,15 @@ function abrirItem(item, titulo, aviso = '', anexoPendente = null) {
     if (!confirm(daConta ? `Desfazer o pagamento de "${item.nome}"? A conta volta a ficar em aberto.` : `Excluir "${item.nome}"?`)) return;
     fecharModal();
     store.excluirItem(item.id).catch(falhou);
-    if (item.anexoId) store.excluirAnexo(item.anexoId).catch(() => {});
+    const lista = anexosDe(item);
+    const conta = daConta && dados.contas.find(c => c.id === item.contaId);
+    if (conta && lista.length) {
+      // pagamento desfeito: boleto/comprovante voltam para a conta naquele mês
+      const doMes = [...(conta.anexosMes?.[item.competencia] || []), ...lista];
+      store.salvarConta({ ...conta, anexosMes: { ...(conta.anexosMes || {}), [item.competencia]: doMes } }).catch(falhou);
+    } else {
+      lista.forEach(x => store.excluirAnexo(x.id).catch(() => {}));
+    }
     toast(daConta ? 'Pagamento desfeito' : 'Item excluído');
   });
 }
@@ -569,9 +605,9 @@ function abrirCompra(item, extras = {}) {
 
   const form = $('#form-compra');
   const caixa = $('#subs');
-  // anexoIdOriginal: quando um item simples vira compra, o anexo antigo continua valendo
-  const anexoIdAtual = item.anexoId || null;
-  const anexo = campoAnexo($('#anexo-compra'), anexoIdAtual, extras.anexo || null);
+  const anexos = extras.anexosEstado
+    ? campoAnexos($('#anexo-compra'), extras.anexosEstado.lista, 'item', extras.anexosEstado.removidos)
+    : campoAnexos($('#anexo-compra'), [...anexosDe(item), ...(extras.anexo ? [{ ...extras.anexo, rotulo: 'Nota fiscal', novo: true }] : [])]);
 
   const desenhar = () => {
     caixa.innerHTML = subs.map((s, i) => `
@@ -679,14 +715,9 @@ function abrirCompra(item, extras = {}) {
     };
     if (item.id) salvar.id = item.id;
     for (const k of ['nfceChave', 'nfceLoja', 'nfceNumero']) if (item[k]) salvar[k] = item[k];
-    // se o item simples original tinha anexo e ele foi removido na conversão, apaga ao salvar
-    const original = extras.anexoIdOriginal && extras.anexoIdOriginal !== anexoIdAtual ? extras.anexoIdOriginal : null;
-    const depois = aplicarAnexo(salvar, anexoIdAtual, anexo);
+    const depois = aplicarAnexos(salvar, anexos);
     fecharModal();
-    store.salvarItem(salvar).then(() => {
-      depois();
-      if (original && salvar.anexoId !== original) store.excluirAnexo(original).catch(() => {});
-    }).catch(falhou);
+    store.salvarItem(salvar).then(depois).catch(falhou);
     toast(editando ? 'Compra atualizada' : 'Compra adicionada');
   });
 
@@ -694,7 +725,7 @@ function abrirCompra(item, extras = {}) {
     if (!confirm(`Excluir a compra "${item.nome}" com ${subs.length} ${subs.length === 1 ? 'item' : 'itens'}?`)) return;
     fecharModal();
     store.excluirItem(item.id).catch(falhou);
-    if (item.anexoId) store.excluirAnexo(item.anexoId).catch(() => {});
+    anexosDe(item).forEach(x => store.excluirAnexo(x.id).catch(() => {}));
     toast('Compra excluída');
   });
 
@@ -860,9 +891,32 @@ function abrirPagarConta(conta, mes) {
   abrirItem({
     nome: `${conta.nome} (${mesCurto(mes)})`, valor, data: hoje(), categoria: conta.categoria || 'Contas',
     pagador: conta.pagadorPadrao || eu || 'p1', participantes: conta.participantes?.length ? conta.participantes : dados.pessoas.map(p => p.id),
-    obs: '', contaId: conta.id, competencia: mes
+    obs: '', contaId: conta.id, competencia: mes, anexos: conta.anexosMes?.[mes] || []
   }, `Pagar ${esc(conta.nome)}`,
   `Competência ${mesCurto(mes)} · vencimento ${dataBR(vencimentoNoMes(conta, mes))}${valor ? '' : ' · confira o valor da fatura'}`);
+}
+
+function abrirAnexosConta(conta, mes) {
+  abrirModal(`
+    <h3>Anexos de ${esc(conta.nome)}</h3>
+    <div class="sub" style="margin:-8px 0 12px">Competência ${mesCurto(mes)} · vencimento ${dataBR(vencimentoNoMes(conta, mes))}.
+      Guarde aqui o boleto; ao marcar a conta como paga, os anexos passam para o pagamento.</div>
+    <div class="anexo-campo" id="anexo-conta"></div>
+    <div class="acoes">
+      <button type="button" class="btn sec" data-acao="fechar">Cancelar</button>
+      <button type="button" class="btn cresce" id="salvar-anexos-conta">Salvar</button>
+    </div>`);
+  const ctrl = campoAnexos($('#anexo-conta'), conta.anexosMes?.[mes] || [], 'conta');
+  $('#salvar-anexos-conta').addEventListener('click', () => {
+    const atual = dados.contas.find(c => c.id === conta.id) || conta;
+    const holder = {};
+    const depois = aplicarAnexos(holder, ctrl);
+    const anexosMes = { ...(atual.anexosMes || {}) };
+    if (holder.anexos?.length) anexosMes[mes] = holder.anexos; else delete anexosMes[mes];
+    fecharModal();
+    store.salvarConta({ ...atual, anexosMes }).then(depois).catch(falhou);
+    toast('Anexos salvos');
+  });
 }
 
 function abrirConta(conta) {
@@ -930,6 +984,8 @@ function abrirConta(conta) {
     if (salvar.fim && salvar.fim < salvar.inicio) return erro('A conta não pode terminar antes de começar.');
     if (editando) { salvar.id = conta.id; salvar.criadoEm = conta.criadoEm; }
     else salvar.criadoEm = new Date().toISOString();
+    const atual = editando && dados.contas.find(c => c.id === conta.id);
+    if (atual?.anexosMes) salvar.anexosMes = atual.anexosMes;
     fecharModal();
     store.salvarConta(salvar).catch(falhou);
     return true;
@@ -951,9 +1007,11 @@ function abrirConta(conta) {
     const msg = pagos
       ? `Excluir "${conta.nome}"? Os ${pagos} pagamento(s) já registrados continuam na lista de itens. Se só não quer mais que ela repita, use "Encerrar".`
       : `Excluir "${conta.nome}"?`;
-    if (!confirm(msg)) return;
+    const pendentes = Object.values(conta.anexosMes || {}).flat();
+    if (!confirm(msg + (pendentes.length ? (pendentes.length === 1 ? ' O anexo de um mês ainda não pago também será apagado.' : ` Os ${pendentes.length} anexos de meses ainda não pagos também serão apagados.`) : ''))) return;
     fecharModal();
     store.excluirConta(conta.id).catch(falhou);
+    pendentes.forEach(x => store.excluirAnexo(x.id).catch(() => {}));
     toast('Conta excluída');
   });
 }
@@ -1072,6 +1130,11 @@ document.addEventListener('click', e => {
       break;
     }
     case 'editar-conta': abrirConta(dados.contas.find(c => c.id === id)); break;
+    case 'anexos-conta': {
+      const conta = dados.contas.find(c => c.id === id);
+      if (conta) abrirAnexosConta(conta, el.dataset.mes);
+      break;
+    }
     case 'editar-item': {
       const it = dados.itens.find(i => i.id === id);
       if (it?.subitens?.length) abrirCompra(it); else if (it) abrirItem(it);
