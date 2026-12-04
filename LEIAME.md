@@ -7,6 +7,7 @@ App para celular que controla as compras da casa e calcula quanto cada morador d
 - A opção **Simplificar** calcula o menor número de transferências possível.
 - Na aba **Acertos** vocês registram os Pix entre moradores, e esses valores são descontados do que ainda está em aberto. O botão **Quitar** no Resumo já preenche o valor.
 - Os dados ficam sincronizados entre os três celulares pelo Firebase. O app também funciona sem internet e envia as alterações quando a conexão volta.
+- **Lista de compras** (no Resumo): adicione o que precisa ser comprado com a importância (baixa, média, alta ou urgente). Urgentes ficam no topo, em vermelho, com ícone de alerta, e aparecem como número na aba Resumo. Marque a caixa quando comprar: o item fica riscado e vai para o fim. O × remove (com opção de desfazer) e tocar no item permite mudar nome, importância e observação.
 - **Compras com vários itens** (ex.: mercado): no formulário de item, toque em *Separar em vários itens*. Cada item interno tem valor próprio e vocês marcam quem divide cada um (ex.: shampoo só do Maurício). A compra aparece como um único lançamento na lista.
 - **Leitura de nota fiscal (NFC-e)**: no botão **+**, escolha *Ler nota fiscal*.
   - **PDF da SEFAZ (recomendado, leitura exata)**: aponte a câmera do celular para o QR code do cupom, abra a página da SEFAZ, toque em *Imprimir* › *Salvar como PDF* e escolha o arquivo no app.
@@ -79,6 +80,7 @@ Tudo fica no **Firestore** do projeto Firebase (`config.js`), dentro de `casas/<
 | `itens` | compras, itens simples e pagamentos de contas mensais |
 | `pagamentos` | acertos entre moradores |
 | `contas` | cadastro das contas mensais |
+| `lista` | lista de compras |
 | `anexos` | notas fiscais e comprovantes (PDF ou foto reduzida), um documento por nota |
 
 Nada disso fica no GitHub: o repositório só tem o código. Atualizar o código **não apaga nem altera** os dados.

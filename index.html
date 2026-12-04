@@ -141,6 +141,38 @@
   .anexo-info .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .anexo-botoes { display: flex; gap: 12px; flex: none; }
   .perigo-link { color: var(--perigo); }
+  .lista-compras { padding-top: 12px; }
+  .lc-add { display: flex; gap: 6px; margin-bottom: 4px; }
+  .lc-add input, .lc-add select { min-width: 0; padding: 10px 10px; border: 1px solid var(--borda); border-radius: 10px; background: var(--bg); font-size: 1rem; }
+  .lc-add input { flex: 1; }
+  .lc-add select { width: 96px; flex: none; }
+  .lc-add .btn { width: 44px; flex: none; font-size: 1.3rem; padding: 0; }
+  .lc-li { display: flex; align-items: center; gap: 10px; padding: 10px 6px; border-top: 1px solid var(--borda); border-radius: 8px; }
+  .lc-li .cresce { flex: 1; cursor: pointer; min-width: 0; }
+  .lc-nome { font-weight: 600; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+  .lc-sub { font-size: .78rem; color: var(--sub); }
+  .lc-prio { font-weight: 700; text-transform: uppercase; font-size: .68rem; letter-spacing: .03em; }
+  .lc-check { width: 26px; height: 26px; flex: none; border: 2px solid var(--borda); border-radius: 7px; background: var(--card); padding: 2px; cursor: pointer; color: transparent; }
+  .lc-check svg { width: 100%; height: 100%; display: block; }
+  .prio-urgente { background: color-mix(in srgb, var(--perigo) 12%, transparent); border-top-color: transparent; }
+  .prio-urgente .lc-nome, .prio-urgente .lc-prio { color: var(--perigo); }
+  .prio-urgente .lc-check { border-color: var(--perigo); }
+  .prio-alta .lc-prio { color: var(--neg); }
+  .prio-alta .lc-check { border-color: var(--neg); }
+  .prio-media .lc-prio { color: var(--pri); }
+  .prio-baixa .lc-prio { color: var(--sub); }
+  .alerta-ico { width: 18px; height: 18px; flex: none; }
+  .lc-li.comprado { background: none; opacity: .6; }
+  .lc-li.comprado .lc-nome { text-decoration: line-through; color: var(--sub); font-weight: 400; }
+  .lc-li.comprado .lc-check { background: var(--pos); border-color: var(--pos); color: #fff; }
+  .lc-sep { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; color: var(--sub); padding: 12px 6px 4px; border-top: 1px solid var(--borda); }
+  .seg4 { grid-template-columns: repeat(4, 1fr); }
+  .seg input:checked + label.prio-urgente { background: var(--perigo); border-color: var(--perigo); }
+  .seg input:checked + label.prio-alta { background: var(--neg); border-color: var(--neg); }
+  label.prio-urgente, label.prio-alta { background: var(--card); }
+  #toast.com-acao { display: flex; align-items: center; gap: 14px; }
+  #toast.on.com-acao { pointer-events: auto; }
+  #toast button { border: 0; background: none; color: #5eead4; font-weight: 700; font-size: .9rem; cursor: pointer; padding: 0; }
   .lapis { border: 0; background: none; color: var(--sub); padding: 6px; cursor: pointer; flex: none; }
   .lapis svg { width: 18px; height: 18px; display: block; }
   .fab { position: fixed; right: 18px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 11;
@@ -193,7 +225,7 @@
 
   <nav class="abas" id="abas">
     <button data-aba="resumo" class="ativa">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>Resumo</button>
+      <span class="icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span id="selo-resumo" class="selo" hidden></span></span>Resumo</button>
     <button data-aba="itens">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>Itens</button>
     <button data-aba="mensal">

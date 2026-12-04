@@ -39,6 +39,7 @@ async function criarFirebaseStore() {
   const pagCol = fs.collection(casaRef, 'pagamentos');
   const contasCol = fs.collection(casaRef, 'contas');
   const anexosCol = fs.collection(casaRef, 'anexos'); // lidos só sob demanda
+  const listaCol = fs.collection(casaRef, 'lista');    // lista de compras
 
   const limpar = obj => {
     const { id, ...resto } = obj;
@@ -49,12 +50,12 @@ async function criarFirebaseStore() {
     tipo: 'firebase',
     casaId: CASA_ID,
     subscribe(cb, cbErro) {
-      const estado = { pessoas: null, itens: [], pagamentos: [], contas: [], pendente: false, offline: false };
-      const prontos = { casa: false, itens: false, pag: false, contas: false };
-      const pend = { itens: false, pag: false, contas: false };
+      const estado = { pessoas: null, itens: [], pagamentos: [], contas: [], lista: [], pendente: false, offline: false };
+      const prontos = { casa: false, itens: false, pag: false, contas: false, lista: false };
+      const pend = { itens: false, pag: false, contas: false, lista: false };
       const emitir = () => {
-        estado.pendente = pend.itens || pend.pag || pend.contas;
-        if (prontos.casa && prontos.itens && prontos.pag && prontos.contas) cb({ ...estado });
+        estado.pendente = pend.itens || pend.pag || pend.contas || pend.lista;
+        if (Object.values(prontos).every(Boolean)) cb({ ...estado });
       };
       const opts = { includeMetadataChanges: true };
       fs.onSnapshot(casaRef, opts, snap => {
@@ -77,6 +78,11 @@ async function criarFirebaseStore() {
         pend.contas = snap.metadata.hasPendingWrites;
         prontos.contas = true; emitir();
       }, cbErro);
+      fs.onSnapshot(listaCol, opts, snap => {
+        estado.lista = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        pend.lista = snap.metadata.hasPendingWrites;
+        prontos.lista = true; emitir();
+      }, cbErro);
     },
     // As escritas não são aguardadas: o Firestore atualiza a tela na hora
     // e envia ao servidor quando houver conexão.
@@ -89,6 +95,8 @@ async function criarFirebaseStore() {
     excluirPagamento: id => fs.deleteDoc(fs.doc(pagCol, id)),
     salvarConta: c => fs.setDoc(fs.doc(contasCol, c.id || novoId()), limpar(c)),
     excluirConta: id => fs.deleteDoc(fs.doc(contasCol, id)),
+    salvarListaItem: x => fs.setDoc(fs.doc(listaCol, x.id || novoId()), limpar(x)),
+    excluirListaItem: id => fs.deleteDoc(fs.doc(listaCol, id)),
     salvarAnexo: a => fs.setDoc(fs.doc(anexosCol, a.id), limpar(a)),
     async lerAnexo(id) {
       const snap = await fs.getDoc(fs.doc(anexosCol, id));
@@ -105,6 +113,7 @@ async function criarFirebaseStore() {
       for (const it of dados.itens || []) lote.set(fs.doc(itensCol, it.id || novoId()), limpar(it));
       for (const pg of dados.pagamentos || []) lote.set(fs.doc(pagCol, pg.id || novoId()), limpar(pg));
       for (const c of dados.contas || []) lote.set(fs.doc(contasCol, c.id || novoId()), limpar(c));
+      for (const x of dados.lista || []) lote.set(fs.doc(listaCol, x.id || novoId()), limpar(x));
       await lote.commit();
       // anexos são grandes: um por vez, fora do lote
       for (const a of dados.anexos || []) if (a.id && a.dados) await fs.setDoc(fs.doc(anexosCol, a.id), limpar(a));
@@ -117,7 +126,7 @@ async function criarFirebaseStore() {
 // ---------------------------------------------------------------------------
 function criarLocalStore() {
   const CHAVE = 'casa-gastos-dados-v1';
-  let estado = { pessoas: null, itens: [], pagamentos: [], contas: [] };
+  let estado = { pessoas: null, itens: [], pagamentos: [], contas: [], lista: [] };
   try {
     const salvo = localStorage.getItem(CHAVE);
     if (salvo) estado = { ...estado, ...JSON.parse(salvo) };
@@ -147,6 +156,8 @@ function criarLocalStore() {
     excluirPagamento(id) { estado.pagamentos = estado.pagamentos.filter(x => x.id !== id); return persistir(); },
     salvarConta(c) { upsert('contas', c); return persistir(); },
     excluirConta(id) { estado.contas = estado.contas.filter(x => x.id !== id); return persistir(); },
+    salvarListaItem(x) { estado.lista ||= []; upsert('lista', x); return persistir(); },
+    excluirListaItem(id) { estado.lista = (estado.lista || []).filter(x => x.id !== id); return persistir(); },
     // Anexos ficam numa chave separada (podem ser grandes)
     salvarAnexo(a) {
       try { localStorage.setItem('casa-gastos-anexo-' + a.id, JSON.stringify(a)); return Promise.resolve(); }
@@ -172,6 +183,8 @@ function criarLocalStore() {
       for (const it of dados.itens || []) upsert('itens', it);
       for (const pg of dados.pagamentos || []) upsert('pagamentos', pg);
       for (const c of dados.contas || []) upsert('contas', c);
+      estado.lista ||= [];
+      for (const x of dados.lista || []) upsert('lista', x);
       for (const a of dados.anexos || []) if (a.id && a.dados) {
         try { localStorage.setItem('casa-gastos-anexo-' + a.id, JSON.stringify(a)); } catch { /* sem espaço */ }
       }

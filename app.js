@@ -30,7 +30,7 @@ const ls = {
 navigator.storage?.persist?.().catch(() => {});
 
 let store;
-let dados = { pessoas: null, itens: [], pagamentos: [], contas: [] };
+let dados = { pessoas: null, itens: [], pagamentos: [], contas: [], lista: [] };
 let carregado = false;
 let aba = 'resumo';
 let filtro = 'todos';
@@ -49,12 +49,18 @@ function hoje() {
 const dataBR = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
 const porData = (a, b) => (b.data || '').localeCompare(a.data || '') || (b.criadoEm || '').localeCompare(a.criadoEm || '');
 
-function toast(msg) {
+function toast(msg, acao = null) {
   const t = $('#toast');
   t.textContent = msg;
+  t.classList.toggle('com-acao', !!acao);
+  if (acao) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: acao.rotulo });
+    b.addEventListener('click', () => { t.classList.remove('on'); acao.fn(); });
+    t.appendChild(b);
+  }
   t.classList.add('on');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('on'), 2600);
+  toast._t = setTimeout(() => t.classList.remove('on'), acao ? 5000 : 2600);
 }
 const falhou = e => { console.error(e); toast('Erro ao salvar: ' + (e?.message || e)); };
 
@@ -68,13 +74,26 @@ function render() {
 
   document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba));
   $('#fab').hidden = aba === 'ajustes';
+  const urgentes = dados.lista.filter(x => !x.comprado && x.prioridade === 'urgente').length;
+  const seloR = $('#selo-resumo');
+  seloR.textContent = urgentes > 9 ? '9+' : urgentes;
+  seloR.hidden = urgentes === 0;
   const alertas = contarAlertas(dados.contas, dados.itens);
   const selo = $('#selo-mensal');
   selo.textContent = alertas > 9 ? '9+' : alertas;
   selo.hidden = alertas === 0;
   const r = calcular(dados.pessoas, dados.itens, dados.pagamentos);
   const telas = { resumo: telaResumo, itens: telaItens, mensal: telaMensal, pagamentos: telaPagamentos, ajustes: telaAjustes };
+  // mantém o texto e o foco de um campo da tela (ex.: lista de compras) quando outro morador muda algo
+  const ativo = document.activeElement;
+  const manter = ativo?.id && $('#tela').contains(ativo) ? { id: ativo.id, valor: ativo.value, ini: ativo.selectionStart, fim: ativo.selectionEnd } : null;
+  const valores = [...$('#tela').querySelectorAll('input[id], select[id]')].map(e => [e.id, e.value]);
   $('#tela').innerHTML = telas[aba](r);
+  for (const [id, v] of valores) { const e = document.getElementById(id); if (e && e.type !== 'checkbox') e.value = v; }
+  if (manter) {
+    const e = document.getElementById(manter.id);
+    if (e) { e.focus(); try { e.setSelectionRange(manter.ini, manter.fim); } catch { /* select */ } }
+  }
 }
 
 function telaResumo(r) {
@@ -90,6 +109,8 @@ function telaResumo(r) {
       <div class="grande ${s > 0 ? 'pos' : s < 0 ? 'neg' : ''}">${brl(Math.abs(s))}</div>
     </div>`;
   }
+
+  html += telaListaCompras();
 
   html += `<h2>Quem deve para quem</h2><div class="card">`;
   if (lista.length === 0) {
@@ -120,6 +141,132 @@ function telaResumo(r) {
   html += `<div class="card linha-flex"><div class="cresce">Total gasto na casa<div class="sub">${dados.itens.length} ${dados.itens.length === 1 ? 'item' : 'itens'}</div></div>
     <div class="valor">${brl(r.total)}</div></div>`;
   return html;
+}
+
+// ---------------------------------------------------------------------------
+// Lista de compras
+// ---------------------------------------------------------------------------
+const PRIORIDADES = [
+  { id: 'urgente', nome: 'Urgente', peso: 4 },
+  { id: 'alta', nome: 'Alta', peso: 3 },
+  { id: 'media', nome: 'Média', peso: 2 },
+  { id: 'baixa', nome: 'Baixa', peso: 1 }
+];
+const prioridade = id => PRIORIDADES.find(p => p.id === id) || PRIORIDADES[2];
+const ICONE_ALERTA = `<svg class="alerta-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Urgente"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>`;
+
+function quandoTxt(iso) {
+  if (!iso) return '';
+  const dias = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (dias <= 0) return 'hoje';
+  if (dias === 1) return 'ontem';
+  return dias < 30 ? `há ${dias} dias` : dataBR(iso.slice(0, 10));
+}
+
+function listaOrdenada() {
+  const pend = dados.lista.filter(x => !x.comprado)
+    .sort((a, b) => prioridade(b.prioridade).peso - prioridade(a.prioridade).peso || (a.criadoEm || '').localeCompare(b.criadoEm || ''));
+  const comprados = dados.lista.filter(x => x.comprado)
+    .sort((a, b) => (b.compradoEm || '').localeCompare(a.compradoEm || ''));
+  return { pend, comprados };
+}
+
+function linhaLista(x) {
+  const p = prioridade(x.prioridade);
+  const quem = x.comprado
+    ? `comprado${x.compradoPor ? ' por ' + esc(nome(x.compradoPor)) : ''} ${quandoTxt(x.compradoEm)}`
+    : `${esc(nome(x.adicionadoPor))} · ${quandoTxt(x.criadoEm)}`;
+  return `
+    <div class="lc-li prio-${p.id} ${x.comprado ? 'comprado' : ''}">
+      <button class="lc-check" role="checkbox" aria-checked="${x.comprado ? 'true' : 'false'}" aria-label="Marcar como comprado"
+        data-acao="lista-marcar" data-id="${x.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></button>
+      <div class="cresce" data-acao="lista-editar" data-id="${x.id}">
+        <div class="lc-nome">${!x.comprado && p.id === 'urgente' ? ICONE_ALERTA : ''}${esc(x.nome)}</div>
+        <div class="lc-sub">${x.comprado ? '' : `<span class="lc-prio">${p.nome}</span> · `}${quem}${x.obs ? ' · ' + esc(x.obs) : ''}</div>
+      </div>
+      <button class="x" aria-label="Remover da lista" data-acao="lista-remover" data-id="${x.id}">×</button>
+    </div>`;
+}
+
+function telaListaCompras() {
+  const { pend, comprados } = listaOrdenada();
+  return `
+    <h2>Lista de compras${pend.length ? ` <span class="sub">· ${pend.length} ${pend.length === 1 ? 'item' : 'itens'}</span>` : ''}</h2>
+    <div class="card lista-compras">
+      <form id="form-lista" class="lc-add" autocomplete="off">
+        <input id="lista-nome" maxlength="60" placeholder="O que precisa comprar?" enterkeyhint="done">
+        <select id="lista-prio" aria-label="Importância">
+          ${PRIORIDADES.slice().reverse().map(p => `<option value="${p.id}" ${p.id === 'media' ? 'selected' : ''}>${p.nome}</option>`).join('')}
+        </select>
+        <button class="btn" type="submit" aria-label="Adicionar à lista">+</button>
+      </form>
+      ${pend.length || comprados.length ? '' : '<div class="sub" style="padding:10px 2px 2px">A lista está vazia.</div>'}
+      ${pend.map(linhaLista).join('')}
+      ${comprados.length ? `
+        <div class="lc-sep"><span>Comprados (${comprados.length})</span>
+          <button class="link" data-acao="lista-limpar">Limpar comprados</button></div>
+        ${comprados.map(linhaLista).join('')}` : ''}
+    </div>`;
+}
+
+function adicionarNaLista(form) {
+  const campo = form.querySelector('#lista-nome');
+  const nomeItem = campo.value.trim();
+  if (!nomeItem) { campo.focus(); return; }
+  const repetido = dados.lista.find(x => !x.comprado && x.nome.toLowerCase() === nomeItem.toLowerCase());
+  if (repetido) { toast(`"${repetido.nome}" já está na lista`); return; }
+  const item = {
+    nome: nomeItem, prioridade: form.querySelector('#lista-prio').value || 'media',
+    adicionadoPor: eu || 'p1', criadoEm: new Date().toISOString(), comprado: false
+  };
+  campo.value = '';
+  form.querySelector('#lista-prio').value = 'media';
+  store.salvarListaItem(item).catch(falhou);
+  campo.focus();
+}
+
+function marcarComprado(id) {
+  const x = dados.lista.find(i => i.id === id); if (!x) return;
+  const novo = x.comprado
+    ? { ...x, comprado: false, compradoPor: '', compradoEm: '' }
+    : { ...x, comprado: true, compradoPor: eu || '', compradoEm: new Date().toISOString() };
+  store.salvarListaItem(novo).catch(falhou);
+}
+
+function removerDaLista(ids) {
+  const removidos = dados.lista.filter(x => ids.includes(x.id));
+  if (!removidos.length) return;
+  removidos.forEach(x => store.excluirListaItem(x.id).catch(falhou));
+  toast(removidos.length === 1 ? `"${removidos[0].nome}" removido` : `${removidos.length} itens removidos`, {
+    rotulo: 'Desfazer', fn: () => removidos.forEach(x => store.salvarListaItem(x).catch(falhou))
+  });
+}
+
+function abrirItemLista(x) {
+  abrirModal(`
+    <h3>Item da lista</h3>
+    <form id="form-lista-edit" novalidate>
+      <label class="campo">Item<input name="nome" maxlength="60" value="${esc(x.nome)}" required></label>
+      <fieldset><legend>Importância</legend>
+        <div class="seg seg4">${PRIORIDADES.slice().reverse().map(p => `<input type="radio" name="prioridade" id="pr-${p.id}" value="${p.id}" ${p.id === prioridade(x.prioridade).id ? 'checked' : ''}><label for="pr-${p.id}" class="prio-${p.id}">${p.nome}</label>`).join('')}</div>
+      </fieldset>
+      <label class="campo">Observação (opcional)<input name="obs" maxlength="80" placeholder="Ex.: marca, tamanho, onde comprar" value="${esc(x.obs || '')}"></label>
+      <div class="sub" style="margin-bottom:10px">Adicionado por ${esc(nome(x.adicionadoPor))} ${quandoTxt(x.criadoEm)}.</div>
+      <div class="erro" id="erro"></div>
+      <div class="acoes">
+        <button type="button" class="btn perigo" data-acao="lista-remover" data-id="${x.id}">Remover</button>
+        <button type="button" class="btn sec" data-acao="fechar">Cancelar</button>
+        <button type="submit" class="btn cresce">Salvar</button>
+      </div>
+    </form>`);
+  $('#form-lista-edit').addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const n = fd.get('nome').trim();
+    if (!n) { $('#erro').textContent = 'Informe o item.'; return; }
+    fecharModal();
+    store.salvarListaItem({ ...x, nome: n, prioridade: fd.get('prioridade'), obs: fd.get('obs').trim() }).catch(falhou);
+  });
 }
 
 function descricaoDivisao(item) {
@@ -1088,8 +1235,8 @@ async function fazerBackup() {
   let anexos = [];
   try { anexos = await store.listarAnexos(); }
   catch (e) { console.error(e); if (!confirm('Não consegui baixar as notas anexadas (' + (e?.message || e) + '). Fazer backup só dos lançamentos?')) return; }
-  const copia = { versao: 3, geradoEm: new Date().toISOString(), pessoas: dados.pessoas, itens: dados.itens,
-    pagamentos: dados.pagamentos, contas: dados.contas, anexos };
+  const copia = { versao: 4, geradoEm: new Date().toISOString(), pessoas: dados.pessoas, itens: dados.itens,
+    pagamentos: dados.pagamentos, contas: dados.contas, lista: dados.lista, anexos };
   baixar(`backup-gastos-da-casa-${hoje()}.json`, JSON.stringify(copia), 'application/json');
   toast(`Backup salvo: ${dados.itens.length} itens, ${dados.contas.length} contas, ${anexos.length} notas`);
 }
@@ -1130,6 +1277,10 @@ document.addEventListener('click', e => {
       break;
     }
     case 'editar-conta': abrirConta(dados.contas.find(c => c.id === id)); break;
+    case 'lista-marcar': marcarComprado(id); break;
+    case 'lista-remover': fecharModal(); removerDaLista([id]); break;
+    case 'lista-editar': { const x = dados.lista.find(i => i.id === id); if (x) abrirItemLista(x); break; }
+    case 'lista-limpar': removerDaLista(dados.lista.filter(x => x.comprado).map(x => x.id)); break;
     case 'anexos-conta': {
       const conta = dados.contas.find(c => c.id === id);
       if (conta) abrirAnexosConta(conta, el.dataset.mes);
@@ -1171,6 +1322,7 @@ document.addEventListener('change', async e => {
 });
 
 document.addEventListener('submit', e => {
+  if (e.target.id === 'form-lista') { e.preventDefault(); adicionarNaLista(e.target); return; }
   if (e.target.id !== 'form-nomes') return;
   e.preventDefault();
   const fd = new FormData(e.target);
@@ -1200,7 +1352,7 @@ function atualizarSync(estado) {
     return;
   }
   store.subscribe(estado => {
-    dados = { pessoas: estado.pessoas, itens: estado.itens || [], pagamentos: estado.pagamentos || [], contas: estado.contas || [] };
+    dados = { pessoas: estado.pessoas, itens: estado.itens || [], pagamentos: estado.pagamentos || [], contas: estado.contas || [], lista: estado.lista || [] };
     carregado = true;
     atualizarSync(estado);
     render();
