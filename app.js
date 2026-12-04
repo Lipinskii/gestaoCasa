@@ -146,7 +146,7 @@ function telaItens() {
   html += `<div class="card">` + itens.map(i => `
     <div class="item-li" data-acao="editar-item" data-id="${i.id}">
       <div class="cresce">
-        <div class="tit">${esc(i.nome)}${i.categoria ? `<span class="tag">${esc(i.categoria)}</span>` : ''}${i.contaId ? `<span class="tag">Mensal</span>` : ''}${i.subitens?.length ? `<span class="tag">${i.subitens.length} ${i.subitens.length === 1 ? 'item' : 'itens'}</span>` : ''}${i.nfceChave ? `<span class="tag">NF</span>` : ''}</div>
+        <div class="tit">${esc(i.nome)}${i.categoria ? `<span class="tag">${esc(i.categoria)}</span>` : ''}${i.contaId ? `<span class="tag">Mensal</span>` : ''}${i.subitens?.length ? `<span class="tag">${i.subitens.length} ${i.subitens.length === 1 ? 'item' : 'itens'}</span>` : ''}${i.anexoId || i.nfceChave ? `<span class="tag">NF</span>` : ''}</div>
         <div class="sub">${dataBR(i.data)} · pago por ${esc(nome(i.pagador))}</div>
         <div class="sub">${descricaoDivisao(i)}</div>
       </div>
@@ -266,7 +266,8 @@ function telaAjustes() {
 
     <h2>Dados</h2>
     <div class="card">
-      <div class="sub" style="margin-bottom:12px">${modo}</div>
+      <div class="sub" style="margin-bottom:8px">${modo}</div>
+      ${store.tipo === 'firebase' ? `<div class="sub" style="margin-bottom:12px">As notas anexadas (PDF/foto) ficam no mesmo banco, na área <b>anexos</b>. O backup inclui tudo, inclusive as notas.</div>` : ''}
       <div class="acoes" style="flex-wrap:wrap">
         <button class="btn sec" data-acao="exportar-csv">Exportar planilha (CSV)</button>
         <button class="btn sec" data-acao="exportar-json">Fazer backup</button>
@@ -336,7 +337,81 @@ function abrirQuemSouEu() {
     <button class="btn sec" style="width:100%;margin-top:10px" data-acao="fechar">Agora não</button>`);
 }
 
-function abrirItem(item, titulo, aviso = '') {
+// ---------------------------------------------------------------------------
+// Anexo (nota fiscal / comprovante) dentro dos formulários
+// ---------------------------------------------------------------------------
+const novoIdAnexo = () => 'nf-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const tamanhoTxt = dadosURL => {
+  const kb = Math.round(dadosURL.length * 0.75 / 1024);
+  return kb >= 1024 ? (kb / 1024).toFixed(1).replace('.', ',') + ' MB' : kb + ' KB';
+};
+
+/**
+ * Campo para anexar/ver/trocar/remover a nota de um item.
+ * Retorna { estado() } com a ação a aplicar ao salvar: manter, novo ou remover.
+ */
+function campoAnexo(caixa, anexoIdAtual, pendente = null, rotulo = 'nota fiscal ou comprovante') {
+  let acao = pendente ? 'novo' : 'manter';
+  let novo = pendente;
+  const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,.pdf,image/*', hidden: true });
+  caixa.after(input);
+  const desenhar = () => {
+    let html;
+    if (acao === 'novo' && novo) {
+      html = `<div class="anexo-info"><b>${novo.tipo === 'pdf' ? 'PDF' : 'Foto'} anexado</b>
+        <span class="sub">${esc(novo.nome || '')} · ${tamanhoTxt(novo.dados)} · será salvo junto</span></div>
+        <div class="anexo-botoes"><button type="button" class="link" data-anx="trocar">Trocar</button>
+        <button type="button" class="link perigo-link" data-anx="remover">Remover</button></div>`;
+    } else if (acao === 'manter' && anexoIdAtual) {
+      html = `<div class="anexo-info"><b>Nota anexada</b><span class="sub">guardada no app</span></div>
+        <div class="anexo-botoes"><button type="button" class="link" data-anx="ver">Ver</button>
+        <button type="button" class="link" data-anx="trocar">Trocar</button>
+        <button type="button" class="link perigo-link" data-anx="remover">Remover</button></div>`;
+    } else {
+      html = `<button type="button" class="btn sec" style="width:100%" data-anx="trocar">Anexar ${rotulo} (PDF ou foto)</button>
+        ${acao === 'remover' ? '<div class="sub" style="margin-top:4px">O anexo será removido ao salvar.</div>' : ''}`;
+    }
+    caixa.innerHTML = html;
+  };
+  caixa.addEventListener('click', e => {
+    const b = e.target.closest('[data-anx]'); if (!b) return;
+    if (b.dataset.anx === 'ver') verAnexo(anexoIdAtual);
+    else if (b.dataset.anx === 'trocar') input.click();
+    else if (b.dataset.anx === 'remover') { acao = anexoIdAtual ? 'remover' : 'manter'; novo = null; desenhar(); }
+  });
+  input.addEventListener('change', async () => {
+    const arq = input.files[0]; input.value = '';
+    if (!arq) return;
+    caixa.innerHTML = '<div class="sub">Preparando o anexo…</div>';
+    try {
+      const a = await prepararAnexo(arq);
+      if (!a) throw new Error('o arquivo é grande demais (máx. ~650 KB para PDF)');
+      novo = a; acao = 'novo';
+    } catch (err) { toast('Não foi possível anexar: ' + (err?.message || err)); }
+    desenhar();
+  });
+  desenhar();
+  return { estado: () => ({ acao, novo }) };
+}
+
+/** Aplica a escolha do campo de anexo ao item que vai ser salvo. */
+function aplicarAnexo(salvar, anexoIdAtual, ctrl) {
+  const { acao, novo } = ctrl.estado();
+  if (acao === 'novo' && novo) {
+    salvar.anexoId = novoIdAnexo();
+    store.salvarAnexo({ ...novo, id: salvar.anexoId, criadoEm: new Date().toISOString() })
+      .catch(e => { console.error(e); toast('O item foi salvo, mas o anexo não: ' + (e?.message || e)); });
+  } else if (acao === 'manter' && anexoIdAtual) {
+    salvar.anexoId = anexoIdAtual;
+  } else {
+    delete salvar.anexoId;
+  }
+  // o anexo antigo só é apagado depois que o item novo for gravado
+  const apagarAntigo = anexoIdAtual && salvar.anexoId !== anexoIdAtual;
+  return () => { if (apagarAntigo) store.excluirAnexo(anexoIdAtual).catch(() => {}); };
+}
+
+function abrirItem(item, titulo, aviso = '', anexoPendente = null) {
   const editando = !!item?.id;
   item = item || { nome: '', valor: null, data: hoje(), categoria: '', pagador: eu || 'p1',
     participantes: dados.pessoas.map(p => p.id), obs: '' };
@@ -362,6 +437,7 @@ function abrirItem(item, titulo, aviso = '') {
       <fieldset><legend>Dividir com <b id="qtd"></b></legend>${seg('part', null, 'checkbox', item.participantes)}</fieldset>
       <div class="previa" id="previa"></div>
       <label class="campo">Observação (opcional)<input name="obs" maxlength="120" value="${esc(item.obs || '')}"></label>
+      <div class="anexo-campo" id="anexo-item"></div>
       ${daConta ? '' : `<button type="button" class="btn sec" style="width:100%;margin-bottom:12px" data-acao="virar-compra">
         Separar em vários itens (ex.: compra de mercado)</button>`}
       <div class="erro" id="erro"></div>
@@ -402,13 +478,16 @@ function abrirItem(item, titulo, aviso = '') {
   form.addEventListener('input', atualizarPrevia);
   form.addEventListener('change', atualizarPrevia);
   atualizarPrevia();
+  const anexo = campoAnexo($('#anexo-item'), item.anexoId, anexoPendente, daConta ? 'comprovante ou boleto' : 'nota fiscal ou comprovante');
 
   $('#folha').querySelector('[data-acao="virar-compra"]')?.addEventListener('click', () => {
     const v = ler();
     const base = { ...item, ...v, nome: v.nome, categoria: v.categoria || 'Mercado',
       participantes: v.participantes.length ? v.participantes : dados.pessoas.map(p => p.id),
       subitens: v.valor > 0 ? [{ nome: v.nome || '', valor: v.valor, participantes: v.participantes }] : [] };
-    abrirCompra(base);
+    const st = anexo.estado();
+    if (st.acao === 'remover') delete base.anexoId;
+    abrirCompra(base, { anexo: st.acao === 'novo' ? st.novo : null, anexoIdOriginal: item.anexoId });
   });
 
   form.addEventListener('submit', e => {
@@ -423,9 +502,11 @@ function abrirItem(item, titulo, aviso = '') {
     if (editando) { salvar.id = item.id; salvar.criadoEm = item.criadoEm; }
     else salvar.criadoEm = new Date().toISOString();
     if (daConta) { salvar.contaId = item.contaId; salvar.competencia = item.competencia; }
+    for (const k of ['nfceChave', 'nfceLoja', 'nfceNumero']) if (item[k]) salvar[k] = item[k];
     salvar.atualizadoEm = new Date().toISOString();
+    const depois = aplicarAnexo(salvar, item.anexoId, anexo);
     fecharModal();
-    store.salvarItem(salvar).catch(falhou);
+    store.salvarItem(salvar).then(depois).catch(falhou);
     toast(daConta && !editando ? 'Conta marcada como paga' : editando ? 'Item atualizado' : 'Item adicionado');
   });
 
@@ -433,6 +514,7 @@ function abrirItem(item, titulo, aviso = '') {
     if (!confirm(daConta ? `Desfazer o pagamento de "${item.nome}"? A conta volta a ficar em aberto.` : `Excluir "${item.nome}"?`)) return;
     fecharModal();
     store.excluirItem(item.id).catch(falhou);
+    if (item.anexoId) store.excluirAnexo(item.anexoId).catch(() => {});
     toast(daConta ? 'Pagamento desfeito' : 'Item excluído');
   });
 }
@@ -457,7 +539,6 @@ function abrirCompra(item, extras = {}) {
   abrirModal(`
     <h3>${editando ? 'Editar compra' : extras.titulo || 'Compra com vários itens'}</h3>
     ${extras.aviso ? `<div class="aviso-nf">${extras.aviso}</div>` : ''}
-    ${item.anexoId ? `<button type="button" class="btn sec peq" style="margin-bottom:12px" data-acao="ver-anexo" data-id="${esc(item.anexoId)}">Ver nota anexada</button>` : ''}
     <form id="form-compra" novalidate>
       <label class="campo">Descrição<input name="nome" required maxlength="60" placeholder="Ex.: Mercado" value="${esc(item.nome)}"></label>
       <div class="dupla">
@@ -477,6 +558,7 @@ function abrirCompra(item, extras = {}) {
       <button type="button" class="btn sec" style="width:100%;margin:4px 0 12px" id="add-sub">+ Adicionar item</button>
       <div class="previa" id="previa"></div>
       <label class="campo">Observação (opcional)<input name="obs" maxlength="120" value="${esc(item.obs || '')}"></label>
+      <div class="anexo-campo" id="anexo-compra"></div>
       <div class="erro" id="erro"></div>
       <div class="acoes">
         ${editando ? `<button type="button" class="btn perigo" data-acao="excluir-compra">Excluir</button>` : ''}
@@ -487,6 +569,9 @@ function abrirCompra(item, extras = {}) {
 
   const form = $('#form-compra');
   const caixa = $('#subs');
+  // anexoIdOriginal: quando um item simples vira compra, o anexo antigo continua valendo
+  const anexoIdAtual = item.anexoId || null;
+  const anexo = campoAnexo($('#anexo-compra'), anexoIdAtual, extras.anexo || null);
 
   const desenhar = () => {
     caixa.innerHTML = subs.map((s, i) => `
@@ -593,14 +678,15 @@ function abrirCompra(item, extras = {}) {
       atualizadoEm: new Date().toISOString()
     };
     if (item.id) salvar.id = item.id;
-    for (const k of ['anexoId', 'nfceChave', 'nfceLoja', 'nfceNumero']) if (item[k]) salvar[k] = item[k];
-    if (extras.anexo) {
-      salvar.anexoId = 'nf-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      store.salvarAnexo({ ...extras.anexo, id: salvar.anexoId, criadoEm: new Date().toISOString() })
-        .catch(e => { console.error(e); toast('A compra foi salva, mas o anexo não: ' + (e?.message || e)); });
-    }
+    for (const k of ['nfceChave', 'nfceLoja', 'nfceNumero']) if (item[k]) salvar[k] = item[k];
+    // se o item simples original tinha anexo e ele foi removido na conversão, apaga ao salvar
+    const original = extras.anexoIdOriginal && extras.anexoIdOriginal !== anexoIdAtual ? extras.anexoIdOriginal : null;
+    const depois = aplicarAnexo(salvar, anexoIdAtual, anexo);
     fecharModal();
-    store.salvarItem(salvar).catch(falhou);
+    store.salvarItem(salvar).then(() => {
+      depois();
+      if (original && salvar.anexoId !== original) store.excluirAnexo(original).catch(() => {});
+    }).catch(falhou);
     toast(editando ? 'Compra atualizada' : 'Compra adicionada');
   });
 
@@ -939,6 +1025,17 @@ function exportarCSV() {
   baixar(`gastos-da-casa-${hoje()}.csv`, '﻿' + linhas.join('\r\n'), 'text/csv;charset=utf-8');
 }
 
+async function fazerBackup() {
+  toast('Preparando o backup com as notas anexadas…');
+  let anexos = [];
+  try { anexos = await store.listarAnexos(); }
+  catch (e) { console.error(e); if (!confirm('Não consegui baixar as notas anexadas (' + (e?.message || e) + '). Fazer backup só dos lançamentos?')) return; }
+  const copia = { versao: 3, geradoEm: new Date().toISOString(), pessoas: dados.pessoas, itens: dados.itens,
+    pagamentos: dados.pagamentos, contas: dados.contas, anexos };
+  baixar(`backup-gastos-da-casa-${hoje()}.json`, JSON.stringify(copia), 'application/json');
+  toast(`Backup salvo: ${dados.itens.length} itens, ${dados.contas.length} contas, ${anexos.length} notas`);
+}
+
 // ---------------------------------------------------------------------------
 // Eventos
 // ---------------------------------------------------------------------------
@@ -986,11 +1083,7 @@ document.addEventListener('click', e => {
       eu = id; ls.set('casa-gastos-eu', eu);
       delete $('#folha').dataset.travado; fecharModal(); render(); break;
     case 'exportar-csv': exportarCSV(); break;
-    case 'exportar-json':
-      baixar(`backup-gastos-da-casa-${hoje()}.json`,
-        JSON.stringify({ versao: 2, pessoas: dados.pessoas, itens: dados.itens, pagamentos: dados.pagamentos, contas: dados.contas }, null, 2),
-        'application/json');
-      break;
+    case 'exportar-json': fazerBackup(); break;
     case 'importar-json': $('#arquivo-json').click(); break;
   }
 });
@@ -1005,7 +1098,8 @@ document.addEventListener('change', async e => {
     try {
       const json = JSON.parse(await el.files[0].text());
       if (!Array.isArray(json.itens)) throw new Error('arquivo não parece um backup deste app');
-      if (!confirm(`Restaurar ${json.itens.length} itens e ${(json.pagamentos || []).length} acertos? Itens com o mesmo ID serão substituídos.`)) return;
+      if (!json.pessoas && json.casa?.pessoas) json.pessoas = json.casa.pessoas; // cópia direta do banco
+      if (!confirm(`Restaurar ${json.itens.length} itens, ${(json.pagamentos || []).length} acertos, ${(json.contas || []).length} contas e ${(json.anexos || []).length} notas? Nada é apagado; registros com o mesmo ID são substituídos pela versão do backup.`)) return;
       await store.importar(json);
       toast('Backup restaurado');
     } catch (err) { toast('Não foi possível restaurar: ' + err.message); }

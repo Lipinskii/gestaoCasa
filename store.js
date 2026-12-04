@@ -95,13 +95,19 @@ async function criarFirebaseStore() {
       return snap.exists() ? { id: snap.id, ...snap.data() } : null;
     },
     excluirAnexo: id => fs.deleteDoc(fs.doc(anexosCol, id)),
+    async listarAnexos() {
+      const snap = await fs.getDocs(anexosCol);
+      return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    },
     async importar(dados) {
       const lote = fs.writeBatch(db);
       if (dados.pessoas) lote.set(casaRef, { pessoas: dados.pessoas }, { merge: true });
       for (const it of dados.itens || []) lote.set(fs.doc(itensCol, it.id || novoId()), limpar(it));
       for (const pg of dados.pagamentos || []) lote.set(fs.doc(pagCol, pg.id || novoId()), limpar(pg));
       for (const c of dados.contas || []) lote.set(fs.doc(contasCol, c.id || novoId()), limpar(c));
-      return lote.commit();
+      await lote.commit();
+      // anexos são grandes: um por vez, fora do lote
+      for (const a of dados.anexos || []) if (a.id && a.dados) await fs.setDoc(fs.doc(anexosCol, a.id), limpar(a));
     }
   };
 }
@@ -151,11 +157,24 @@ function criarLocalStore() {
       catch { return Promise.resolve(null); }
     },
     excluirAnexo(id) { try { localStorage.removeItem('casa-gastos-anexo-' + id); } catch { /* ignora */ } return Promise.resolve(); },
+    listarAnexos() {
+      const lista = [];
+      try {
+        for (let k = 0; k < localStorage.length; k++) {
+          const chave = localStorage.key(k);
+          if (chave.startsWith('casa-gastos-anexo-')) lista.push(JSON.parse(localStorage.getItem(chave)));
+        }
+      } catch { /* ignora */ }
+      return Promise.resolve(lista);
+    },
     importar(dados) {
       if (dados.pessoas) estado.pessoas = dados.pessoas;
       for (const it of dados.itens || []) upsert('itens', it);
       for (const pg of dados.pagamentos || []) upsert('pagamentos', pg);
       for (const c of dados.contas || []) upsert('contas', c);
+      for (const a of dados.anexos || []) if (a.id && a.dados) {
+        try { localStorage.setItem('casa-gastos-anexo-' + a.id, JSON.stringify(a)); } catch { /* sem espaço */ }
+      }
       return persistir();
     }
   };

@@ -12,6 +12,7 @@ App para celular que controla as compras da casa e calcula quanto cada morador d
   - **PDF da SEFAZ (recomendado, leitura exata)**: aponte a câmera do celular para o QR code do cupom, abra a página da SEFAZ, toque em *Imprimir* › *Salvar como PDF* e escolha o arquivo no app.
   - **Foto do cupom**: o app lê o texto da foto no próprio celular (OCR). Os valores são conferidos com o total da nota; os nomes podem vir com erros, então revise antes de salvar.
   - O app monta uma compra com todos os itens; quem inseriu só marca quem divide cada um. O PDF/foto fica anexado à compra e o app avisa se a mesma nota for lançada duas vezes.
+  - Em qualquer item ou compra digitada à mão (e no pagamento de contas mensais) também dá para **anexar a nota ou o comprovante** (PDF ou foto), e depois ver, trocar ou remover.
   - Na primeira leitura o celular baixa as bibliotecas de leitura (PDF ~1 MB; foto ~5 MB). Depois ficam guardadas.
 - Na aba **Mensal** ficam as contas que se repetem todo mês (aluguel, luz, internet…), com dia de vencimento. Cada mês mostra o que está pago, o que vence em breve e o que está atrasado, inclusive de meses anteriores. Ao marcar uma conta como paga, o valor entra na divisão como um item comum.
 - Em Ajustes dá para exportar uma planilha (CSV) e fazer backup ou restauração (JSON).
@@ -66,6 +67,22 @@ Mande o link para o Maurício e o Eduardo.
 Na primeira vez, quem abrir o app digita os nomes dos três. Nos outros celulares, o app só pergunta **"Quem é você?"**.
 
 ---
+
+## Onde ficam os dados e as notas
+
+Tudo fica no **Firestore** do projeto Firebase (`config.js`), dentro de `casas/<CASA_ID>`:
+
+| Área | Conteúdo |
+|---|---|
+| documento da casa | nomes dos moradores |
+| `itens` | compras, itens simples e pagamentos de contas mensais |
+| `pagamentos` | acertos entre moradores |
+| `contas` | cadastro das contas mensais |
+| `anexos` | notas fiscais e comprovantes (PDF ou foto reduzida), um documento por nota |
+
+Nada disso fica no GitHub: o repositório só tem o código. Atualizar o código **não apaga nem altera** os dados.
+
+**Backup:** em *Ajustes › Fazer backup* o app baixa um arquivo `.json` com tudo, inclusive as notas anexadas. *Restaurar backup* nunca apaga nada; só recria/substitui os registros que estão no arquivo. A pasta `backups/` deste projeto está no `.gitignore` para nenhum backup ir parar no GitHub (o repositório é público).
 
 ## Atualizar o app depois
 

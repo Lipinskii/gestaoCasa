@@ -1,6 +1,6 @@
 // Service worker: deixa o app abrir rápido e funcionar offline.
 // Busca sempre a versão mais nova na rede e usa o cache só quando está offline.
-const CACHE = 'casa-gastos-v5';
+const CACHE = 'casa-gastos-v6';
 const ARQUIVOS = [
   './', './index.html', './app.js', './calculo.js', './store.js', './mensal.js', './nfce.js', './config.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
